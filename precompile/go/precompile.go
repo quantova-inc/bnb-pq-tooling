@@ -9,8 +9,8 @@
 //
 // Input is algId(2 big endian) then publicKey then message(32) then signature.
 // It returns a 32 byte word, one for a valid signature, zero otherwise. The whole
-// ML-DSA family is implemented with cloudflare/circl, and the table extends to the
-// other registered identifiers.
+// ML-DSA family and SLH-DSA-SHA2-128s are implemented with cloudflare/circl, and
+// the table extends to the other registered identifiers.
 //
 // Author Paul O'Neil, founder of Quantova.
 package conformance
@@ -19,6 +19,7 @@ import (
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
+	"github.com/cloudflare/circl/sign/slhdsa"
 )
 
 const MessageLen = 32
@@ -53,6 +54,33 @@ var registry = map[uint16]scheme{
 		}
 		return mldsa87.Verify(&p, msg, nil, sig)
 	}},
+}
+
+// SLH-DSA-SHA2-128s, FIPS 205, identifier 0x0004, is a conservative hash based
+// alternative to ML-DSA. circl needs the scheme to rebuild a public key and wraps
+// the message, so it is added through init rather than the literal above.
+func init() {
+	id, err := slhdsa.IDByName("SLH-DSA-SHA2-128s")
+	if err != nil {
+		return
+	}
+	sch := id.Scheme()
+	registry[0x0004] = scheme{
+		pkLen:  sch.PublicKeySize(),
+		sigLen: sch.SignatureSize(),
+		gas:    55000,
+		verify: func(pk, msg, sig []byte) bool {
+			p, err := sch.UnmarshalBinaryPublicKey(pk)
+			if err != nil {
+				return false
+			}
+			spk, ok := p.(slhdsa.PublicKey)
+			if !ok {
+				return false
+			}
+			return slhdsa.Verify(&spk, slhdsa.NewMessage(msg), sig, nil)
+		},
+	}
 }
 
 const unknownAlgGas = 3000

@@ -21,6 +21,7 @@ FAMILY = [
     ("ML-DSA-44", "0x0001", 1312, 2420),
     ("ML-DSA-65", "0x0002", 1952, 3309),
     ("ML-DSA-87", "0x0003", 2592, 4627),
+    ("SLH-DSA-SHA2-128s", "0x0004", 32, 7856),
 ]
 OUT = Path(__file__).resolve().parent.parent / "vectors"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -111,9 +112,9 @@ def main():
                           "pk_len": len(pk), "sig_len": len(s), "expected": "reject"})
 
     corpus = {
-        "name": "QCore ML-DSA conformance vectors for BNB Smart Chain",
+        "name": "QCore post quantum signature conformance vectors for BNB Smart Chain",
         "author": "Paul O'Neil, founder of Quantova",
-        "standard": "NIST FIPS 204 ML-DSA-44, 65, 87",
+        "standard": "NIST FIPS 204 ML-DSA-44, 65, 87 and FIPS 205 SLH-DSA-SHA2-128s",
         "address": "0x then the low 20 bytes of Keccak-256 over the public key",
         "producer": "OpenSSL " + openssl(["version"]).decode().split()[1],
         "count": len(cases), "cases": cases,

@@ -63,5 +63,5 @@ func TestPrecompileRegistryDispatch(t *testing.T) {
 		t.Fatal("unregistered identifier must be charged the floor gas")
 	}
 
-	t.Logf("precompile: %d positives returned one across the family, %d negatives and an unknown id returned zero", positives, negatives)
+	t.Logf("precompile: %d positives returned one across the signature registry, %d negatives and an unknown id returned zero", positives, negatives)
 }

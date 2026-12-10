@@ -95,5 +95,5 @@ func TestExternalVectorsVerifyUnderCircl(t *testing.T) {
 	if positives == 0 || negatives == 0 {
 		t.Fatalf("expected positives and negatives, got %d and %d", positives, negatives)
 	}
-	t.Logf("circl verified %d positives across the ML-DSA family, rejected %d negatives, addresses match", positives, negatives)
+	t.Logf("circl verified %d positives across the signature registry, rejected %d negatives, addresses match", positives, negatives)
 }
