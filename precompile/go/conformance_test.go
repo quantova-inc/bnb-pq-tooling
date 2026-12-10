@@ -1,9 +1,10 @@
-// Cross-implementation conformance for ML-DSA-65 on BNB Smart Chain.
+// Cross-implementation conformance for the ML-DSA family on BNB Smart Chain.
 //
-// The vectors in ../vectors/mldsa65_vectors.json were produced by OpenSSL. This
+// The vectors in ../vectors/mldsa_vectors.json were produced by OpenSSL. This
 // confirms cloudflare/circl, the Go library a BSC precompile would use, verifies
-// every one and derives the same EVM address, so the signatures wallets and tools
-// build elsewhere are the signatures a BSC precompile would accept.
+// every one through the same registry the precompile uses and derives the same EVM
+// address, so the signatures wallets and tools build elsewhere are the signatures
+// a BSC precompile would accept.
 //
 // Author Paul O'Neil, founder of Quantova.
 package conformance
@@ -12,13 +13,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"strconv"
 	"testing"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"golang.org/x/crypto/sha3"
 )
 
 type vectorCase struct {
+	Scheme    string `json:"scheme"`
+	AlgID     string `json:"alg_id"`
 	Scenario  string `json:"scenario"`
 	Case      string `json:"case"`
 	PublicKey string `json:"public_key"`
@@ -40,8 +43,16 @@ func mustHex(s string) []byte {
 	return b
 }
 
-func TestExternalVectorsVerifyUnderCircl(t *testing.T) {
-	data, err := os.ReadFile("../vectors/mldsa65_vectors.json")
+func parseAlgID(s string) uint16 {
+	v, err := strconv.ParseUint(s[2:], 16, 16)
+	if err != nil {
+		panic(err)
+	}
+	return uint16(v)
+}
+
+func loadCorpus(t *testing.T) corpus {
+	data, err := os.ReadFile("../vectors/mldsa_vectors.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,26 +60,26 @@ func TestExternalVectorsVerifyUnderCircl(t *testing.T) {
 	if err := json.Unmarshal(data, &c); err != nil {
 		t.Fatal(err)
 	}
+	return c
+}
 
+func TestExternalVectorsVerifyUnderCircl(t *testing.T) {
+	c := loadCorpus(t)
 	positives, negatives := 0, 0
 	for i, cs := range c.Cases {
+		id := parseAlgID(cs.AlgID)
 		pk := mustHex(cs.PublicKey)
 		msg := mustHex(cs.Message)
 		sig := mustHex(cs.Signature)
 		want := cs.Expected == "valid"
 
-		// an out-of-bounds public key or signature is refused, treated as a reject
 		verified := false
-		if len(pk) == mldsa65.PublicKeySize && len(sig) == mldsa65.SignatureSize {
-			var pub mldsa65.PublicKey
-			if err := pub.UnmarshalBinary(pk); err == nil {
-				verified = mldsa65.Verify(&pub, msg, nil, sig)
-			}
+		if s, found := registry[id]; found && len(pk) == s.pkLen && len(sig) == s.sigLen {
+			verified = s.verify(pk, msg, sig)
 		}
 		if verified != want {
-			t.Fatalf("case %d (%s%s): want %v got %v", i, cs.Scenario, cs.Case, want, verified)
+			t.Fatalf("case %d (%s %s%s): want %v got %v", i, cs.Scheme, cs.Scenario, cs.Case, want, verified)
 		}
-
 		if want {
 			h := sha3.NewLegacyKeccak256()
 			h.Write(pk)
@@ -81,9 +92,8 @@ func TestExternalVectorsVerifyUnderCircl(t *testing.T) {
 			negatives++
 		}
 	}
-
 	if positives == 0 || negatives == 0 {
 		t.Fatalf("expected positives and negatives, got %d and %d", positives, negatives)
 	}
-	t.Logf("circl verified %d positives, rejected %d negatives, addresses match", positives, negatives)
+	t.Logf("circl verified %d positives across the ML-DSA family, rejected %d negatives, addresses match", positives, negatives)
 }

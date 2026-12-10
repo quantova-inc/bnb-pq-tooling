@@ -8,24 +8,54 @@
 // point of the Phase 0 registry, so the verifier that consumes it reads it first.
 //
 // Input is algId(2 big endian) then publicKey then message(32) then signature.
-// It returns a 32 byte word, one for a valid signature, zero otherwise. ML-DSA-65
-// (algId 0x0002) is implemented with cloudflare/circl; the switch extends to the
+// It returns a 32 byte word, one for a valid signature, zero otherwise. The whole
+// ML-DSA family is implemented with cloudflare/circl, and the table extends to the
 // other registered identifiers.
 //
 // Author Paul O'Neil, founder of Quantova.
 package conformance
 
-import "github.com/cloudflare/circl/sign/mldsa/mldsa65"
-
-const (
-	AlgMLDSA65 uint16 = 0x0002 // ML-DSA-65, FIPS 204, per the Phase 0 registry
-
-	MessageLen          = 32
-	MLDSA65PublicKeyLen = mldsa65.PublicKeySize // 1952
-	MLDSA65SignatureLen = mldsa65.SignatureSize // 3309
-	MLDSA65VerifyGas    = 60000
-	unknownAlgGas       = 3000
+import (
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
 )
+
+const MessageLen = 32
+
+type scheme struct {
+	pkLen  int
+	sigLen int
+	gas    uint64
+	verify func(pk, msg, sig []byte) bool
+}
+
+// registry maps a Phase 0 algId to the fixed rules for that scheme.
+var registry = map[uint16]scheme{
+	0x0001: {mldsa44.PublicKeySize, mldsa44.SignatureSize, 42000, func(pk, msg, sig []byte) bool {
+		var p mldsa44.PublicKey
+		if p.UnmarshalBinary(pk) != nil {
+			return false
+		}
+		return mldsa44.Verify(&p, msg, nil, sig)
+	}},
+	0x0002: {mldsa65.PublicKeySize, mldsa65.SignatureSize, 60000, func(pk, msg, sig []byte) bool {
+		var p mldsa65.PublicKey
+		if p.UnmarshalBinary(pk) != nil {
+			return false
+		}
+		return mldsa65.Verify(&p, msg, nil, sig)
+	}},
+	0x0003: {mldsa87.PublicKeySize, mldsa87.SignatureSize, 80000, func(pk, msg, sig []byte) bool {
+		var p mldsa87.PublicKey
+		if p.UnmarshalBinary(pk) != nil {
+			return false
+		}
+		return mldsa87.Verify(&p, msg, nil, sig)
+	}},
+}
+
+const unknownAlgGas = 3000
 
 // PQVerify is the precompile. It is stateless and deterministic.
 type PQVerify struct{}
@@ -43,12 +73,10 @@ func (c *PQVerify) RequiredGas(input []byte) uint64 {
 	if !ok {
 		return unknownAlgGas
 	}
-	switch id {
-	case AlgMLDSA65:
-		return MLDSA65VerifyGas
-	default:
-		return unknownAlgGas
+	if s, found := registry[id]; found {
+		return s.gas
 	}
+	return unknownAlgGas
 }
 
 // Run reads the identifier, dispatches, and returns the boolean word.
@@ -58,26 +86,18 @@ func (c *PQVerify) Run(input []byte) ([]byte, error) {
 	if !ok {
 		return out, nil
 	}
-	switch id {
-	case AlgMLDSA65:
-		want := 2 + MLDSA65PublicKeyLen + MessageLen + MLDSA65SignatureLen
-		if len(input) != want {
-			return out, nil
-		}
-		pk := input[2 : 2+MLDSA65PublicKeyLen]
-		msg := input[2+MLDSA65PublicKeyLen : 2+MLDSA65PublicKeyLen+MessageLen]
-		sig := input[2+MLDSA65PublicKeyLen+MessageLen:]
-
-		var pub mldsa65.PublicKey
-		if err := pub.UnmarshalBinary(pk); err != nil {
-			return out, nil
-		}
-		if mldsa65.Verify(&pub, msg, nil, sig) {
-			out[31] = 1
-		}
-		return out, nil
-	default:
-		// an unregistered or not yet implemented identifier is rejected
+	s, found := registry[id]
+	if !found {
 		return out, nil
 	}
+	if len(input) != 2+s.pkLen+MessageLen+s.sigLen {
+		return out, nil
+	}
+	pk := input[2 : 2+s.pkLen]
+	msg := input[2+s.pkLen : 2+s.pkLen+MessageLen]
+	sig := input[2+s.pkLen+MessageLen:]
+	if s.verify(pk, msg, sig) {
+		out[31] = 1
+	}
+	return out, nil
 }

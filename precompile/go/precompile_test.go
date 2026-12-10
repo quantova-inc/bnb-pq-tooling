@@ -1,5 +1,5 @@
-// Runs the registry-dispatching precompile against the external corpus. A valid
-// vector under algId 0x0002 returns one, every negative returns zero, an
+// Runs the registry-dispatching precompile against the external corpus across the
+// ML-DSA family. A valid vector returns one, every negative returns zero, an
 // unregistered identifier returns zero, and the gas is charged per scheme.
 //
 // Author Paul O'Neil, founder of Quantova.
@@ -7,31 +7,17 @@ package conformance
 
 import (
 	"encoding/binary"
-	"encoding/json"
-	"os"
 	"testing"
 )
 
-func mldsa65Envelope(pk, msg, sig []byte) []byte {
+func envelope(algID uint16, pk, msg, sig []byte) []byte {
 	out := make([]byte, 2+len(pk)+len(msg)+len(sig))
-	binary.BigEndian.PutUint16(out[:2], AlgMLDSA65)
+	binary.BigEndian.PutUint16(out[:2], algID)
 	n := 2
 	n += copy(out[n:], pk)
 	n += copy(out[n:], msg)
 	copy(out[n:], sig)
 	return out
-}
-
-func loadCorpus(t *testing.T) corpus {
-	data, err := os.ReadFile("../vectors/mldsa65_vectors.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var c corpus
-	if err := json.Unmarshal(data, &c); err != nil {
-		t.Fatal(err)
-	}
-	return c
 }
 
 func TestPrecompileRegistryDispatch(t *testing.T) {
@@ -40,7 +26,8 @@ func TestPrecompileRegistryDispatch(t *testing.T) {
 	positives, negatives := 0, 0
 
 	for i, cs := range c.Cases {
-		input := mldsa65Envelope(mustHex(cs.PublicKey), mustHex(cs.Message), mustHex(cs.Signature))
+		id := parseAlgID(cs.AlgID)
+		input := envelope(id, mustHex(cs.PublicKey), mustHex(cs.Message), mustHex(cs.Signature))
 		out, err := pc.Run(input)
 		if err != nil {
 			t.Fatalf("case %d returned an error: %v", i, err)
@@ -49,12 +36,12 @@ func TestPrecompileRegistryDispatch(t *testing.T) {
 		if cs.Expected == "valid" {
 			want = 1
 		}
-		if out[31] != want || len(out) != 32 {
-			t.Fatalf("case %d (%s%s): want word %d got %d", i, cs.Scenario, cs.Case, want, out[31])
+		if len(out) != 32 || out[31] != want {
+			t.Fatalf("case %d (%s %s%s): want word %d got %d", i, cs.Scheme, cs.Scenario, cs.Case, want, out[31])
 		}
 		if cs.Expected == "valid" {
-			if g := pc.RequiredGas(input); g != MLDSA65VerifyGas {
-				t.Fatalf("case %d gas %d != %d", i, g, MLDSA65VerifyGas)
+			if g := pc.RequiredGas(input); g != registry[id].gas {
+				t.Fatalf("case %d gas %d != %d", i, g, registry[id].gas)
 			}
 			positives++
 		} else {
@@ -67,8 +54,7 @@ func TestPrecompileRegistryDispatch(t *testing.T) {
 
 	// an unregistered identifier is rejected and charged the floor
 	valid := c.Cases[0]
-	input := mldsa65Envelope(mustHex(valid.PublicKey), mustHex(valid.Message), mustHex(valid.Signature))
-	input[0], input[1] = 0x00, 0x99 // not in the registry
+	input := envelope(0x0099, mustHex(valid.PublicKey), mustHex(valid.Message), mustHex(valid.Signature))
 	out, _ := pc.Run(input)
 	if out[31] != 0 {
 		t.Fatal("unregistered identifier must be rejected")
@@ -77,5 +63,5 @@ func TestPrecompileRegistryDispatch(t *testing.T) {
 		t.Fatal("unregistered identifier must be charged the floor gas")
 	}
 
-	t.Logf("precompile: %d positives returned one, %d negatives and an unknown id returned zero", positives, negatives)
+	t.Logf("precompile: %d positives returned one across the family, %d negatives and an unknown id returned zero", positives, negatives)
 }
